@@ -11,6 +11,12 @@ wheels/
 # Virtual environments
 .venv/
 
+# Node / Vite / Tauri build outputs
+node_modules/
+frontend/node_modules/
+frontend/dist/
+src-tauri/target/
+
 # Environment & logs
 .env
 .env.*

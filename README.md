@@ -1,33 +1,44 @@
-# BuscaEmpregos (Desktop App — Python / PySide6 / Playwright)
+# BuscaEmpregos — Hub Inteligente de Vagas
 
-Aplicação desktop **100% sem Node.js** para buscar, ranquear, preparar e se candidatar a vagas de emprego, com suporte a APIs públicas, boards ATS e portais brasileiros.
+Aplicação desktop em **Tauri v2 (Rust) + React + TypeScript + Tailwind CSS**, apoiada por um núcleo Python local para automação Playwright, extração de currículo PDF e persistência criptografada com **SQLCipher (AES-256)**.
 
-## Stack
+## Funcionalidades Principais
 
-- **Interface Desktop**: Python 3.13+ e **PySide6 (Qt 6)**
-- **Persistência Local Criptografada**: **SQLCipher (AES-256)** via `sqlcipher3-binary` (`~/.local/share/buscaempregos/busca_empregos.db`), com desbloqueio por senha mestra ou Keyring do sistema operacional (`keyring`) e migração automática de bancos SQLite em texto puro.
-- **Automação de Navegador**: **Playwright (Python)** usando `/usr/bin/chromium` (ou navegador compatível) com sessão persistente
-- **HTTP / Parsing**: `httpx`, `beautifulsoup4`, `pypdf`, `pydantic`
+- **Checklist Guiado de Configuração**: indica exatamente o que falta configurar para enviar currículos (dados de contato, currículo PDF, profissão/skills, localização e sessões dos portais).
+- **Filtros Intuitivos**:
+  - **Tags clicáveis** com contagem de vagas;
+  - **Profissão / Área** (`Backend`, `Frontend`, `Full-Stack`, `Dados & IA`, `DevOps & Cloud`, `QA & Testes`, `Mobile`, `Produto & Design`, `Segurança`);
+  - **Modalidade** (`Todas`, `Remoto`, `Híbrido`, `Presencial`);
+  - **Pretensão Salarial** mínima em `R$/mês` (com opção de incluir ou ocultar vagas sem salário divulgado);
+  - **Distância Geográfica em km** (Haversine a partir da sua cidade/coordenadas).
+- **Fontes de Vagas**:
+  - **APIs Públicas & Boards Abertos**: Remotive, Arbeitnow, RemoteOK, Greenhouse, Lever.
+  - **Portais Brasileiros**: Gupy, ProgramaThor, GitHub Vagas BR (`backend-br/vagas`, `frontendbr/vagas`, `react-brasil/vagas`, `qa-brasil/vagas`), LinkedIn BR e Indeed BR (via sessão persistente no Chromium).
+- **Os Três Fluxos de Candidatura**:
+  1. **Preparar & Rastrear (Manual + Kanban)**
+  2. **Candidatura Assistida (preenche campos + PDF e pausa para revisão)**
+  3. **Automação Direta (envia formulários compatíveis e faz fallback automático para Assistida se houver CAPTCHA, login ou pergunta não mapeada)**
+- **Banco SQLite Criptografado (SQLCipher AES-256)**: desbloqueio por senha mestra ou Keyring do sistema, troca de senha (`rekey`) e migração automática de bancos em texto puro.
 
-## Fontes de Vagas Suportadas
-
-- **APIs Públicas & Boards Abertos**: Remotive, Arbeitnow, RemoteOK, Greenhouse Boards, Lever Postings
-- **Portais e Comunidades Brasileiras**: Gupy, ProgramaThor, GitHub Vagas BR (`backend-br/vagas`, `frontendbr/vagas`, etc.), além de LinkedIn Brasil e Indeed Brasil via sessão autenticada no navegador
-
-## Os Três Fluxos de Candidatura
-
-1. **Preparar & Rastrear (Manual + Kanban)**: gera carta de apresentação e respostas de triagem, abre o link da vaga e organiza o pipeline no quadro Kanban (`Salvas`, `Preparando`, `Enviadas`, `Entrevista`, `Proposta`, `Rejeitadas`).
-2. **Candidatura Assistida (com Revisão)**: abre o navegador persistente, preenche automaticamente os campos detectados e envia o currículo PDF, pausando antes do envio para você revisar, resolver eventuais CAPTCHAs/2FA e confirmar.
-3. **Automação Direta (com Fallback Assistido)**: preenche e envia automaticamente formulários compatíveis sem bloqueios; caso encontre CAPTCHA, parede de login ou pergunta obrigatória não mapeada, faz fallback imediato para a Candidatura Assistida.
-
-## Como Executar
+## Como Executar (Tauri Desktop App)
 
 ```bash
-uv run python main.py
+npm run dev
 ```
+
+*(Ou para gerar o executável de produção: `npm run build`.)*
+
+*(Alternativa em PySide6 nativo ainda disponível via `uv run python main.py`.)*
 
 ## Testes
 
 ```bash
+# Backend Python + SQLCipher + Playwright + Bridge
 QT_QPA_PLATFORM=offscreen uv run pytest -v
+
+# Frontend TypeScript + React (Vitest)
+npm --prefix frontend test
+
+# Build de produção do frontend e verificação Rust/Tauri
+npm --prefix frontend run build && cargo check --manifest-path src-tauri/Cargo.toml
 ```

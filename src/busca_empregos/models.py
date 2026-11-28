@@ -106,6 +106,11 @@ class JobPosting(BaseModel):
     match_score: int = 0
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
+    profession: str = ""
+    salary_brl: int | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    distance_km: float | None = None
     raw_data: dict[str, Any] = Field(default_factory=dict)
 
     @property
@@ -120,6 +125,9 @@ class CandidateProfile(BaseModel):
     email: str = ""
     phone: str = ""
     city_state: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    search_radius_km: int = 50
     country: str = "Brasil"
     linkedin_url: str = ""
     github_url: str = ""
@@ -130,12 +138,32 @@ class CandidateProfile(BaseModel):
     target_roles: list[str] = Field(default_factory=list)
     work_preference: RemoteType = RemoteType.REMOTE
     expected_salary: str = ""
+    min_salary_brl: int | None = None
     resume_path: str = ""
     resume_text: str = ""
     screening_answers: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_SCREENING_ANSWERS)
     )
     cover_letter_template: str = DEFAULT_COVER_LETTER_TEMPLATE
+
+
+class ReadinessItem(BaseModel):
+    """Item individual do checklist de prontidão para envio de currículos."""
+
+    key: str
+    title: str
+    description: str
+    done: bool
+    required: bool = True
+    target_tab: str = "setup"
+
+
+class ReadinessCheck(BaseModel):
+    """Resumo do que falta configurar para começar a enviar currículos."""
+
+    ready_to_apply: bool
+    progress_percent: int
+    items: list[ReadinessItem] = Field(default_factory=list)
 
 
 class ApplicationRecord(BaseModel):

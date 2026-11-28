@@ -21,6 +21,7 @@ from busca_empregos.models import (
     RemoteType,
     default_data_dir,
 )
+from busca_empregos.services.geo import haversine_km
 from busca_empregos.storage.crypto import (
     ENV_DB_KEY,
     DatabaseKeyRequiredError,
@@ -112,6 +113,10 @@ class Database:
                 location TEXT NOT NULL DEFAULT '',
                 remote_type TEXT NOT NULL DEFAULT 'unknown',
                 salary_text TEXT NOT NULL DEFAULT '',
+                salary_brl INTEGER,
+                profession TEXT NOT NULL DEFAULT '',
+                latitude REAL,
+                longitude REAL,
                 url TEXT NOT NULL,
                 apply_url TEXT NOT NULL DEFAULT '',
                 description TEXT NOT NULL DEFAULT '',
@@ -160,6 +165,19 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_apps_status ON applications(status);
             """
         )
+        # Migração segura de colunas adicionadas em versões posteriores
+        existing_cols = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        for col_name, col_def in (
+            ("salary_brl", "INTEGER"),
+            ("profession", "TEXT NOT NULL DEFAULT ''"),
+            ("latitude", "REAL"),
+            ("longitude", "REAL"),
+        ):
+            if col_name not in existing_cols:
+                self._conn.execute(f"ALTER TABLE jobs ADD COLUMN {col_name} {col_def};")
         self._conn.commit()
 
     # ------------------------------------------------------------------
@@ -176,16 +194,24 @@ class Database:
                     """
                     INSERT INTO jobs (
                         external_id, source, title, company, location, remote_type,
-                        salary_text, url, apply_url, description, tags_json,
+                        salary_text, salary_brl, profession, latitude, longitude,
+                        url, apply_url, description, tags_json,
                         posted_at, fetched_at, match_score, matched_skills_json,
                         missing_skills_json, raw_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(source, external_id) DO UPDATE SET
                         title = excluded.title,
                         company = excluded.company,
                         location = excluded.location,
                         remote_type = excluded.remote_type,
                         salary_text = excluded.salary_text,
+                        salary_brl = COALESCE(excluded.salary_brl, jobs.salary_brl),
+                        profession = CASE
+                            WHEN length(excluded.profession) > 0 THEN excluded.profession
+                            ELSE jobs.profession
+                        END,
+                        latitude = COALESCE(excluded.latitude, jobs.latitude),
+                        longitude = COALESCE(excluded.longitude, jobs.longitude),
                         url = excluded.url,
                         apply_url = excluded.apply_url,
                         description = CASE
@@ -211,6 +237,10 @@ class Database:
                         job.location,
                         job.remote_type.value,
                         job.salary_text,
+                        job.salary_brl,
+                        job.profession,
+                        job.latitude,
+                        job.longitude,
                         job.url,
                         job.apply_url,
                         job.description,
@@ -239,13 +269,18 @@ class Database:
                 self._conn.execute(
                     """
                     UPDATE jobs
-                    SET match_score = ?, matched_skills_json = ?, missing_skills_json = ?
+                    SET match_score = ?, matched_skills_json = ?, missing_skills_json = ?,
+                        profession = ?, salary_brl = ?, latitude = ?, longitude = ?
                     WHERE id = ?
                     """,
                     (
                         job.match_score,
                         json.dumps(job.matched_skills, ensure_ascii=False),
                         json.dumps(job.missing_skills, ensure_ascii=False),
+                        job.profession,
+                        job.salary_brl,
+                        job.latitude,
+                        job.longitude,
                         job.id,
                     ),
                 )
@@ -260,7 +295,14 @@ class Database:
         search: str = "",
         source: str = "",
         remote_type: str = "",
+        profession: str = "",
+        tag: str = "",
         min_score: int = 0,
+        min_salary_brl: int | None = None,
+        include_unknown_salary: bool = True,
+        max_distance_km: float | None = None,
+        user_lat: float | None = None,
+        user_lon: float | None = None,
         limit: int = 300,
     ) -> list[JobPosting]:
         clauses = ["match_score >= ?"]
@@ -269,15 +311,24 @@ class Database:
         if search.strip():
             term = f"%{search.strip().lower()}%"
             clauses.append(
-                "(lower(title) LIKE ? OR lower(company) LIKE ? OR lower(description) LIKE ? OR lower(tags_json) LIKE ?)"
+                "(lower(title) LIKE ? OR lower(company) LIKE ? OR lower(description) LIKE ? OR lower(tags_json) LIKE ? OR lower(location) LIKE ?)"
             )
-            params.extend([term, term, term, term])
+            params.extend([term, term, term, term, term])
         if source and source != "all":
             clauses.append("source = ?")
             params.append(source)
         if remote_type and remote_type != "all":
             clauses.append("remote_type = ?")
             params.append(remote_type)
+        if profession and profession != "all":
+            clauses.append("profession = ?")
+            params.append(profession)
+        if min_salary_brl and min_salary_brl > 0:
+            if include_unknown_salary:
+                clauses.append("(salary_brl IS NULL OR salary_brl >= ?)")
+            else:
+                clauses.append("(salary_brl IS NOT NULL AND salary_brl >= ?)")
+            params.append(min_salary_brl)
 
         sql = f"""
             SELECT * FROM jobs
@@ -287,7 +338,45 @@ class Database:
         """
         params.append(limit)
         rows = self._conn.execute(sql, params).fetchall()
-        return [self._row_to_job(r) for r in rows]
+        jobs = [self._row_to_job(r, user_lat=user_lat, user_lon=user_lon) for r in rows]
+
+        if tag.strip() and tag != "all":
+            tag_low = tag.strip().lower()
+            jobs = [
+                j
+                for j in jobs
+                if any(tag_low == t.lower() for t in j.tags)
+                or tag_low in (j.profession or "").lower()
+            ]
+
+        if max_distance_km is not None and user_lat is not None and user_lon is not None:
+            filtered: list[JobPosting] = []
+            for j in jobs:
+                if j.remote_type == RemoteType.REMOTE:
+                    filtered.append(j)
+                elif j.distance_km is not None and j.distance_km <= max_distance_km:
+                    filtered.append(j)
+            jobs = filtered
+
+        return jobs
+
+    def list_tag_counts(self, top_n: int = 24) -> list[dict[str, object]]:
+        """Retorna as tags mais frequentes entre as vagas armazenadas."""
+        counts: dict[str, int] = {}
+        rows = self._conn.execute("SELECT tags_json FROM jobs").fetchall()
+        for row in rows:
+            for tag in json.loads(row["tags_json"] or "[]"):
+                clean = str(tag).strip()
+                if clean:
+                    counts[clean] = counts.get(clean, 0) + 1
+        ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
+        return [{"tag": k, "count": v} for k, v in ordered[:top_n]]
+
+    def list_professions(self) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT DISTINCT profession FROM jobs WHERE length(profession) > 0 ORDER BY profession ASC"
+        ).fetchall()
+        return [str(r["profession"]) for r in rows]
 
     def list_sources(self) -> list[str]:
         rows = self._conn.execute(
@@ -301,7 +390,25 @@ class Database:
                 "DELETE FROM jobs WHERE id NOT IN (SELECT job_id FROM applications)"
             )
 
-    def _row_to_job(self, row: sqlite3.Row) -> JobPosting:
+    def _row_to_job(
+        self,
+        row: sqlite3.Row,
+        *,
+        user_lat: float | None = None,
+        user_lon: float | None = None,
+    ) -> JobPosting:
+        lat = row["latitude"]
+        lon = row["longitude"]
+        dist = (
+            haversine_km(user_lat, user_lon, lat, lon)
+            if (
+                user_lat is not None
+                and user_lon is not None
+                and lat is not None
+                and lon is not None
+            )
+            else None
+        )
         return JobPosting(
             id=row["id"],
             external_id=row["external_id"],
@@ -311,6 +418,11 @@ class Database:
             location=row["location"],
             remote_type=RemoteType(row["remote_type"]),
             salary_text=row["salary_text"],
+            salary_brl=row["salary_brl"],
+            profession=row["profession"],
+            latitude=lat,
+            longitude=lon,
+            distance_km=dist,
             url=row["url"],
             apply_url=row["apply_url"],
             description=row["description"],

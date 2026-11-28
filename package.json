@@ -1,0 +1,10 @@
+{
+  "name": "busca-empregos-workspace",
+  "private": true,
+  "scripts": {
+    "dev": "./frontend/node_modules/.bin/tauri dev",
+    "build": "./frontend/node_modules/.bin/tauri build",
+    "tauri": "./frontend/node_modules/.bin/tauri",
+    "test": "npm --prefix frontend test"
+  }
+}

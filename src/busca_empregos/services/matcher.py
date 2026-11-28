@@ -13,7 +13,15 @@ from busca_empregos.models import (
     CandidateProfile,
     DEFAULT_COVER_LETTER_TEMPLATE,
     JobPosting,
+    ReadinessCheck,
+    ReadinessItem,
     RemoteType,
+)
+from busca_empregos.services.geo import (
+    haversine_km,
+    infer_profession,
+    lookup_city_coords,
+    parse_salary_brl,
 )
 
 COMMON_TECH_SKILLS = (
@@ -164,12 +172,125 @@ def score_job(job: JobPosting, profile: CandidateProfile) -> JobPosting:
         pref_score = 4.0
 
     total = max(0, min(100, round(skill_score + role_score + pref_score)))
+
+    profession = job.profession or infer_profession(job.title, job.tags, job.description)
+    salary_brl = (
+        job.salary_brl
+        if job.salary_brl is not None
+        else parse_salary_brl(job.salary_text, job.description)
+    )
+    lat, lon = job.latitude, job.longitude
+    if (lat is None or lon is None) and job.location:
+        coords = lookup_city_coords(job.location)
+        if coords:
+            lat, lon = coords
+
+    dist_km: float | None = None
+    if (
+        lat is not None
+        and lon is not None
+        and profile.latitude is not None
+        and profile.longitude is not None
+    ):
+        dist_km = haversine_km(profile.latitude, profile.longitude, lat, lon)
+
     return job.model_copy(
         update={
             "match_score": total,
             "matched_skills": matched[:12],
             "missing_skills": missing[:8],
+            "profession": profession,
+            "salary_brl": salary_brl,
+            "latitude": lat,
+            "longitude": lon,
+            "distance_km": dist_km,
         }
+    )
+
+
+def evaluate_profile_readiness(
+    profile: CandidateProfile, settings: AppSettings
+) -> ReadinessCheck:
+    """Avalia o que já está configurado e o que falta para enviar currículos."""
+    has_contact = bool(
+        profile.full_name.strip() and profile.email.strip() and profile.phone.strip()
+    )
+    has_resume = bool(profile.resume_path.strip() and Path(profile.resume_path.strip()).is_file())
+    has_role_skills = bool(profile.skills or profile.target_roles or profile.headline.strip())
+    has_location = bool(
+        profile.city_state.strip()
+        or (profile.latitude is not None and profile.longitude is not None)
+    )
+    has_salary = bool(profile.expected_salary.strip() or profile.min_salary_brl)
+    has_links = bool(profile.linkedin_url.strip() or profile.github_url.strip())
+    has_sources = len(settings.enabled_connectors) > 0
+
+    items = [
+        ReadinessItem(
+            key="contact",
+            title="Dados pessoais e contato",
+            description="Nome completo, e-mail e telefone/WhatsApp para preencher formulários.",
+            done=has_contact,
+            required=True,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="resume",
+            title="Currículo em PDF anexado",
+            description="Arquivo PDF local usado para upload automático e cálculo de match.",
+            done=has_resume,
+            required=True,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="skills",
+            title="Profissão, cargo-alvo e skills",
+            description="Define quais vagas têm maior compatibilidade com seu perfil.",
+            done=has_role_skills,
+            required=True,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="location",
+            title="Localização e raio em km",
+            description="Cidade/estado ou coordenadas para filtrar vagas híbridas/presenciais perto de você.",
+            done=has_location,
+            required=False,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="salary",
+            title="Pretensão salarial",
+            description="Usada no filtro de remuneração e preenchida em formulários que perguntam pretensão.",
+            done=has_salary,
+            required=False,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="links",
+            title="Links profissionais (LinkedIn / GitHub)",
+            description="Acelera formulários de Gupy, Greenhouse, Lever e portais tech.",
+            done=has_links,
+            required=False,
+            target_tab="setup",
+        ),
+        ReadinessItem(
+            key="sources",
+            title="Fontes e sessões dos portais",
+            description="Conectores ativos e login opcional em LinkedIn / Gupy / Indeed.",
+            done=has_sources,
+            required=True,
+            target_tab="sources",
+        ),
+    ]
+
+    done_count = sum(1 for it in items if it.done)
+    progress = round((done_count / len(items)) * 100)
+    ready_to_apply = all(it.done for it in items if it.required)
+    return ReadinessCheck(
+        ready_to_apply=ready_to_apply,
+        progress_percent=progress,
+        items=items,
     )
 
 
