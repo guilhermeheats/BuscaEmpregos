@@ -1,0 +1,26 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.coverage
+
+# Virtual environments
+.venv/
+
+# Environment & logs
+.env
+.env.*
+*.log
+
+# Local app data / SQLite / browser profiles / screenshots
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+.busca_empregos/
+data/
+screenshots/
