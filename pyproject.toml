@@ -3,6 +3,7 @@ name = "busca-empregos"
 version = "0.1.0"
 description = "Aplicação desktop em Python (PySide6 + Playwright + SQLite) para buscar, ranquear e se candidatar a vagas de emprego."
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
     "beautifulsoup4>=4.15.0",

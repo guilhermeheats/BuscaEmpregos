@@ -42,3 +42,13 @@ npm --prefix frontend test
 # Build de produção do frontend e verificação Rust/Tauri
 npm --prefix frontend run build && cargo check --manifest-path src-tauri/Cargo.toml
 ```
+
+## Licença
+
+Este projeto é distribuído sob a licença **MIT** ([LICENSE](LICENSE)).
+
+Principais dependências e suas licenças:
+- **Tauri, React, TypeScript, Tailwind CSS, Lucide, Playwright, httpx, Pydantic, BeautifulSoup4, sqlcipher3-binary**: MIT / Apache-2.0 / BSD-3-Clause
+- **certifi**: MPL-2.0
+- **PySide6** *(interface alternativa em Qt, opcional na stack Tauri)*: LGPL-3.0-only (usada via dependência dinâmica Python; se empacotar binários fechados distribuindo Qt junto, observe os termos da LGPL-3.0 ou remova a dependência `pyside6` ao usar apenas Tauri)
+

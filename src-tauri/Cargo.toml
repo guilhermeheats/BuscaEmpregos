@@ -3,6 +3,7 @@ name = "busca-empregos-tauri"
 version = "0.1.0"
 description = "BuscaEmpregos Desktop App (Tauri v2 + React + TypeScript + Python/SQLCipher)"
 authors = ["Guilherme"]
+license = "MIT"
 edition = "2021"
 
 [lib]

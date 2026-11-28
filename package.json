@@ -1,6 +1,7 @@
 {
   "name": "busca-empregos-workspace",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "./frontend/node_modules/.bin/tauri dev",
     "build": "./frontend/node_modules/.bin/tauri build",
